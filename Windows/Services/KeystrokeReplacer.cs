@@ -13,6 +13,10 @@ public static class KeystrokeReplacer
     {
         if (originalLength <= 0) return;
 
+        // The hotkey that triggered us may still be held; Ctrl+Alt+Backspace is not
+        // "delete one character". Let go of the modifiers first.
+        WaitForModifiersReleased(TimeSpan.FromMilliseconds(1000));
+
         for (int i = 0; i < originalLength; i++)
         {
             SendKey(NativeMethods.VK_BACK, '\0', keyUp: false);
@@ -26,6 +30,15 @@ public static class KeystrokeReplacer
             SendKey(0, ch, keyUp: true, unicode: true);
             Thread.Sleep(2);
         }
+    }
+
+    private static void WaitForModifiersReleased(TimeSpan timeout)
+    {
+        int[] mods = { NativeMethods.VK_CONTROL, NativeMethods.VK_MENU, NativeMethods.VK_SHIFT,
+                       NativeMethods.VK_LWIN, NativeMethods.VK_RWIN };
+        var until = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < until && mods.Any(m => (NativeMethods.GetAsyncKeyState(m) & 0x8000) != 0))
+            Thread.Sleep(10);
     }
 
     private static void SendKey(ushort vk, char ch, bool keyUp, bool unicode = false)

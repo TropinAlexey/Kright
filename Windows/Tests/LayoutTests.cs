@@ -110,3 +110,48 @@ public class LanguageManagerTests
     public void IsLatinLanguage_NonLatinScripts(string code)
         => Assert.False(LanguageManager.IsLatinLanguage(code));
 }
+
+public class ReplacePlannerTests
+{
+    [Fact]
+    public void WordAtEndWithCaretAtEnd_RetypesSoCaretStays()
+    {
+        var p = ReplacePlanner.Plan("hello ghbdtn", "ghbdtn", "привет", 12);
+        Assert.Equal(ReplaceMode.Keystrokes, p.Mode);
+        Assert.Equal(6, p.DeleteCount);
+        Assert.Equal("привет", p.TypeText);
+    }
+
+    [Fact]
+    public void TrailingSpace_IsRetypedToo()
+    {
+        var p = ReplacePlanner.Plan("ghbdtn ", "ghbdtn", "привет", 7);
+        Assert.Equal(ReplaceMode.Keystrokes, p.Mode);
+        Assert.Equal(7, p.DeleteCount);
+        Assert.Equal("привет ", p.TypeText);
+    }
+
+    [Fact]
+    public void CaretInTheMiddle_WritesValueAndRestoresCaret()
+    {
+        var p = ReplacePlanner.Plan("ghbdtn world", "ghbdtn", "привет", 6);
+        Assert.Equal(ReplaceMode.SetValue, p.Mode);
+        Assert.Equal(6, p.CaretAfter);
+    }
+
+    [Fact]
+    public void LongUnit_FallsBackToSetValueWithCaretAtEnd()
+    {
+        var text = new string('a', 60);
+        var p = ReplacePlanner.Plan(text, text, new string('б', 60), 60);
+        Assert.Equal(ReplaceMode.SetValue, p.Mode);
+        Assert.Equal(60, p.CaretAfter);
+    }
+
+    [Fact]
+    public void NewlineAfterUnit_IsNeverBackspaced()
+    {
+        var p = ReplacePlanner.Plan("ghbdtn\r\n", "ghbdtn", "привет", 8);
+        Assert.Equal(ReplaceMode.SetValue, p.Mode);
+    }
+}

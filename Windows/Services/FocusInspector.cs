@@ -1,10 +1,11 @@
 using System.Windows.Automation;
+using System.Windows.Automation.Text;
 
 namespace Kright.Services;
 
 public record FocusedField(
     string ControlType, string Name, string HelpText, bool IsPassword, string Value,
-    string AutomationId = "")
+    string AutomationId = "", int? Caret = null)
 {
     /// <summary>Best-effort field-type inference (mirrors the macOS guess).</summary>
     public string Guess
@@ -33,7 +34,7 @@ public record FocusedField(
 /// Windows analogue of macOS Accessibility / AXUIElement).</summary>
 public static class FocusInspector
 {
-    public static FocusedField? Focused()
+    public static FocusedField? Focused(bool withCaret = false)
     {
         try
         {
@@ -54,15 +55,52 @@ public static class FocusInspector
                 HelpText: info.HelpText ?? "",
                 IsPassword: info.IsPassword,
                 Value: value,
-                AutomationId: info.AutomationId ?? "");
+                AutomationId: info.AutomationId ?? "",
+                Caret: withCaret ? CaretOffset(el) : null);
         }
         catch { return null; }
+    }
+
+    /// <summary>Caret offset (characters from the start of the text) via UIA
+    /// TextPattern, or null if the control doesn't expose it or has a selection.</summary>
+    public static int? CaretOffset(AutomationElement el)
+    {
+        try
+        {
+            if (!el.TryGetCurrentPattern(TextPattern.Pattern, out var p)) return null;
+            var tp = (TextPattern)p;
+            var sel = tp.GetSelection();
+            if (sel.Length != 1) return null;
+            var caret = sel[0];
+            if (caret.GetText(1).Length != 0) return null;   // a real selection, not a caret
+            var head = tp.DocumentRange.Clone();
+            head.MoveEndpointByRange(TextPatternRangeEndpoint.End, caret, TextPatternRangeEndpoint.Start);
+            return head.GetText(-1).Length;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Put the caret back at <paramref name="offset"/> after a ValuePattern
+    /// write reset it to the start. Best effort — controls without TextPattern
+    /// can't be repositioned.</summary>
+    public static bool TrySetCaret(AutomationElement el, int offset)
+    {
+        try
+        {
+            if (!el.TryGetCurrentPattern(TextPattern.Pattern, out var p)) return false;
+            var r = ((TextPattern)p).DocumentRange.Clone();
+            r.MoveEndpointByRange(TextPatternRangeEndpoint.End, r, TextPatternRangeEndpoint.Start); // collapse to start
+            r.Move(TextUnit.Character, offset);
+            r.Select();
+            return true;
+        }
+        catch { return false; }
     }
 
     /// <summary>Try to set the focused element's value via UIA ValuePattern.
     /// Returns false if the field is read-only / unsupported (e.g. console),
     /// in which case the caller should fall back to keystroke simulation.</summary>
-    public static bool TrySetFocusedValue(string text)
+    public static bool TrySetFocusedValue(string text, int? caretAfter = null)
     {
         try
         {
@@ -72,6 +110,8 @@ public static class FocusInspector
             var vp = (ValuePattern)p;
             if (vp.Current.IsReadOnly) return false;
             vp.SetValue(text);
+            // SetValue resets the caret to the start in most controls — put it back.
+            if (caretAfter is int c) TrySetCaret(el, Math.Clamp(c, 0, text.Length));
             return true;
         }
         catch { return false; }

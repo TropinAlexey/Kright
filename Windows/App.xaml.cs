@@ -143,7 +143,7 @@ public partial class App : Application
 
     public static void FixFocusedLayout()
     {
-        var field = FocusInspector.Focused();
+        var field = FocusInspector.Focused(withCaret: true);
         if (field is null) { SystemSounds.Beep.Play(); return; }
 
         // Blind mode: never read or touch a password field.
@@ -159,11 +159,20 @@ public partial class App : Application
         // user keeps typing in the right layout instead of more gibberish.
         if (s.ToHkl != IntPtr.Zero) LanguageManager.Switch(s.ToHkl);
 
-        if (FocusInspector.TrySetFocusedValue(s.FullReplacement)) return;
+        // Swap the text without moving the caret: retype it when the caret is at the
+        // end (what the user just typed), otherwise write the value and restore the
+        // caret — a plain SetValue sends it to the start of the field.
+        var plan = string.IsNullOrEmpty(field.Value)
+            ? new ReplacePlan(ReplaceMode.Keystrokes, s.Original.Length, s.Converted, null)  // console: no readable value
+            : ReplacePlanner.Plan(field.Value, s.Original, s.Converted, field.Caret);
 
-        // Read-only (console/terminal) → keystroke fallback on a background thread.
-        System.Threading.Tasks.Task.Run(() =>
-            KeystrokeReplacer.ReplaceLastWord(s.Original.Length, s.Converted));
+        if (plan.Mode == ReplaceMode.SetValue &&
+            FocusInspector.TrySetFocusedValue(s.FullReplacement, plan.CaretAfter)) return;
+
+        // Keystroke path (also the fallback for read-only fields: consoles, terminals).
+        int deleteCount = plan.Mode == ReplaceMode.Keystrokes ? plan.DeleteCount : s.Original.Length;
+        string typeText = plan.Mode == ReplaceMode.Keystrokes ? plan.TypeText : s.Converted;
+        System.Threading.Tasks.Task.Run(() => KeystrokeReplacer.ReplaceLastWord(deleteCount, typeText));
     }
 
     protected override void OnExit(ExitEventArgs e)
