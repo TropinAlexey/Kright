@@ -9,13 +9,13 @@ namespace Kright.Services;
 /// tagged via dwExtraInfo so the keyboard hook can ignore Kright's own input.</summary>
 public static class KeystrokeReplacer
 {
-    public static void ReplaceLastWord(int originalLength, string replacement)
+    /// <param name="target">The foreground window the text was read from. Keystrokes
+    /// go to whatever has focus, so nothing is sent once that window is no longer
+    /// in front. Pass the HWND captured BEFORE the field was read.</param>
+    public static void ReplaceLastWord(int originalLength, string replacement, IntPtr target)
     {
-        if (originalLength <= 0) return;
-
-        // Keystrokes go to whatever has focus, so pin the window we read the text
-        // from and never type if it changed in the meantime.
-        var target = NativeMethods.GetForegroundWindow();
+        if (originalLength <= 0 || target == IntPtr.Zero) return;
+        if (NativeMethods.GetForegroundWindow() != target) return;
 
         // The hotkey that triggered us may still be held; Ctrl+Alt+Backspace is not
         // "delete one character". Wait for the modifiers to be released, and give up
@@ -32,13 +32,18 @@ public static class KeystrokeReplacer
             Thread.Sleep(6);
         }
         Thread.Sleep(10);
+        // The replacement goes out as ONE SendInput call right after the final
+        // check, so it can't be split by a focus change half-way through.
         if (NativeMethods.GetForegroundWindow() != target) return;
-        foreach (var ch in replacement)
+        var inputs = new NativeMethods.INPUT[replacement.Length * 2];
+        for (int i = 0; i < replacement.Length; i++)
         {
-            SendKey(0, ch, keyUp: false, unicode: true);
-            SendKey(0, ch, keyUp: true, unicode: true);
-            Thread.Sleep(2);
+            inputs[i * 2] = MakeInput(0, replacement[i], keyUp: false, unicode: true);
+            inputs[i * 2 + 1] = MakeInput(0, replacement[i], keyUp: true, unicode: true);
         }
+        if (inputs.Length > 0)
+            NativeMethods.SendInput((uint)inputs.Length, inputs,
+                System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.INPUT>());
     }
 
     /// <returns>true once every modifier is up; false if one is still held at the timeout.</returns>
@@ -54,22 +59,24 @@ public static class KeystrokeReplacer
 
     private static void SendKey(ushort vk, char ch, bool keyUp, bool unicode = false)
     {
-        var input = new NativeMethods.INPUT
-        {
-            type = NativeMethods.INPUT_KEYBOARD,
-            u = new NativeMethods.InputUnion
-            {
-                ki = new NativeMethods.KEYBDINPUT
-                {
-                    wVk = unicode ? (ushort)0 : vk,
-                    wScan = unicode ? ch : (ushort)0,
-                    dwFlags = (unicode ? NativeMethods.KEYEVENTF_UNICODE : 0)
-                              | (keyUp ? NativeMethods.KEYEVENTF_KEYUP : 0),
-                    time = 0,
-                    dwExtraInfo = NativeMethods.KRIGHT_MARKER,
-                }
-            }
-        };
+        var input = MakeInput(vk, ch, keyUp, unicode);
         NativeMethods.SendInput(1, new[] { input }, System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.INPUT>());
     }
+
+    private static NativeMethods.INPUT MakeInput(ushort vk, char ch, bool keyUp, bool unicode) => new()
+    {
+        type = NativeMethods.INPUT_KEYBOARD,
+        u = new NativeMethods.InputUnion
+        {
+            ki = new NativeMethods.KEYBDINPUT
+            {
+                wVk = unicode ? (ushort)0 : vk,
+                wScan = unicode ? ch : (ushort)0,
+                dwFlags = (unicode ? NativeMethods.KEYEVENTF_UNICODE : 0)
+                          | (keyUp ? NativeMethods.KEYEVENTF_KEYUP : 0),
+                time = 0,
+                dwExtraInfo = NativeMethods.KRIGHT_MARKER,
+            }
+        }
+    };
 }

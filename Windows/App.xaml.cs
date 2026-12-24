@@ -1,7 +1,9 @@
 using System.Drawing;
 using System.Media;
+using System.Threading;
 using System.Windows;
 using System.Windows.Forms; // NotifyIcon (tray)
+using Kright.Native;
 using Kright.Services;
 using NetSparkleUpdater;
 using NetSparkleUpdater.Enums;
@@ -32,9 +34,49 @@ public partial class App : Application
     public static ContactLanguageEnforcer ContactEnforcer { get; private set; } = null!;
     public static PrivacyMonitor Privacy { get; private set; } = null!;
 
+    // ---- Single instance: a second launch opens Settings in the first ----
+
+    private Mutex? _instanceMutex;
+    private EventWaitHandle? _showEvent;
+    private readonly ManualResetEvent _stopListening = new(false);
+
+    /// <summary>True if this is the only instance. A second launch pings the first
+    /// to open Settings (the way back in when the tray icon is hidden) and exits.</summary>
+    private bool AcquireSingleInstance()
+    {
+        _instanceMutex = new Mutex(true, @"Local\Kright.SingleInstance", out bool first);
+        _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Kright.ShowSettings");
+        if (!first)
+        {
+            _showEvent.Set();
+            // If the other instance is just shutting down (update relaunch), take over.
+            try { if (!_instanceMutex.WaitOne(1500)) return false; }
+            catch (AbandonedMutexException) { }
+        }
+
+        var listener = new Thread(() =>
+        {
+            var handles = new WaitHandle[] { _showEvent, _stopListening };
+            while (WaitHandle.WaitAny(handles) == 0)
+                Dispatcher.BeginInvoke(() => ShowWindow(tab: 1));
+        }) { IsBackground = true, Name = "KrightShowSettings" };
+        listener.Start();
+        return true;
+    }
+
+    /// <summary>Show or hide the tray icon (Settings → "Show icon in the system tray").</summary>
+    public static void SetTrayVisible(bool visible)
+    {
+        AppSettings.Current.ShowTrayIcon = visible;
+        AppSettings.Save();
+        if (Current is App app && app._tray is not null) app._tray.Visible = visible;
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        if (!AcquireSingleInstance()) { Shutdown(); return; }
 
         Hotkey = new HotkeyManager();
         Hotkey.Triggered += FixFocusedLayout;
@@ -115,7 +157,7 @@ public partial class App : Application
         _tray = new NotifyIcon
         {
             Icon = TrayIcons.Normal,
-            Visible = true,
+            Visible = AppSettings.Current.ShowTrayIcon,
             Text = "Kright",
             ContextMenuStrip = menu
         };
@@ -143,8 +185,11 @@ public partial class App : Application
 
     public static void FixFocusedLayout()
     {
+        // Pin the window we read from; keystrokes are only ever sent into it.
+        var targetWindow = NativeMethods.GetForegroundWindow();
         var field = FocusInspector.Focused(withCaret: true);
-        if (field is null) { SystemSounds.Beep.Play(); return; }
+        if (field is null || NativeMethods.GetForegroundWindow() != targetWindow)
+        { SystemSounds.Beep.Play(); return; }
 
         // Blind mode: never read or touch a password field.
         if (field.IsPassword) { SystemSounds.Beep.Play(); return; }
@@ -172,17 +217,21 @@ public partial class App : Application
         // Keystroke path (also the fallback for read-only fields: consoles, terminals).
         int deleteCount = plan.Mode == ReplaceMode.Keystrokes ? plan.DeleteCount : s.Original.Length;
         string typeText = plan.Mode == ReplaceMode.Keystrokes ? plan.TypeText : s.Converted;
-        System.Threading.Tasks.Task.Run(() => KeystrokeReplacer.ReplaceLastWord(deleteCount, typeText));
+        System.Threading.Tasks.Task.Run(() => KeystrokeReplacer.ReplaceLastWord(deleteCount, typeText, targetWindow));
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _stopListening.Set();
+        // A second instance that gave up in OnStartup never set anything up.
+        if (_tray is null) { base.OnExit(e); return; }
         _tray.Visible = false;
         _tray.Dispose();
         Hotkey.Dispose();
         AppEnforcer.Dispose();
         ContactEnforcer.Dispose();
         _sparkle?.Dispose();
+        try { _instanceMutex?.ReleaseMutex(); } catch { }
         base.OnExit(e);
     }
 }
