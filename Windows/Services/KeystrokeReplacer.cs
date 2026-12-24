@@ -21,6 +21,8 @@ public static class KeystrokeReplacer
                                        Func<bool> sameField)
     {
         if (originalLength <= 0 || target == IntPtr.Zero) return false;
+        // Never inject control characters (Enter, Tab, Esc…) as "text".
+        if (replacement.Any(char.IsControl)) return false;
         bool Unchanged() => NativeMethods.GetForegroundWindow() == target && sameField();
         if (!Unchanged()) return false;
 

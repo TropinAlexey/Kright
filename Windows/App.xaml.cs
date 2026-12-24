@@ -223,6 +223,11 @@ public partial class App : Application
             return;
         }
 
+        // The value write failed (read-only field). Only backspace + retype when that
+        // is provably safe for this text and caret; otherwise leave the field alone.
+        if (plan.Mode == ReplaceMode.SetValue && !plan.KeystrokeFallbackSafe)
+        { SystemSounds.Beep.Play(); return; }
+
         // Keystroke path (also the fallback for read-only fields: consoles, terminals).
         int deleteCount = plan.Mode == ReplaceMode.Keystrokes ? plan.DeleteCount : s.Original.Length;
         string typeText = plan.Mode == ReplaceMode.Keystrokes ? plan.TypeText : s.Converted;

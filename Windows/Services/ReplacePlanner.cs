@@ -16,8 +16,11 @@ public enum ReplaceMode
 /// when it is unknown (nothing to restore).</param>
 /// <param name="CaretToEnd">The caret is unknown but the unit was the tail of the
 /// field, so after a SetValue write send Ctrl+End to put it back at the end.</param>
+/// <param name="KeystrokeFallbackSafe">If the value write fails (read-only field), it is
+/// still safe to backspace + retype: the unit is the tail of the field and the caret
+/// is not known to be anywhere else. When false the caller must give up instead.</param>
 public readonly record struct ReplacePlan(ReplaceMode Mode, int DeleteCount, string TypeText, int? CaretAfter,
-                                          bool CaretToEnd = false);
+                                          bool CaretToEnd = false, bool KeystrokeFallbackSafe = false);
 
 /// <summary>Decides HOW to swap a wrong-layout unit for its conversion without
 /// moving the user's caret. Writing the whole field value sends the caret to the
@@ -42,23 +45,23 @@ public static class ReplacePlanner
         int end = idx + unit.Length;
         int delta = converted.Length - unit.Length;
 
-        // The caret is KNOWN to sit at the very end of the field (the user just typed
-        // this) — backspace + retype keeps it exactly there. With an unknown caret we
-        // never backspace blind (a wrong guess deletes unrelated text): write the
-        // value instead, and if the unit was the field's tail, send the caret there.
+        // Retyping (backspaces + typing) is only safe when the unit is the tail of a
+        // short, single-line field. It then keeps the caret exactly where it is — but
+        // only if the caret IS at the end. With an unknown caret we never backspace
+        // blind (a wrong guess deletes unrelated text): write the value instead, and
+        // send the caret to the end afterwards.
         string trailing = value.Substring(end);
         bool blankTail = string.IsNullOrWhiteSpace(trailing);
-        if (caret is null)
-            return new ReplacePlan(ReplaceMode.SetValue, 0, converted, null, CaretToEnd: blankTail);
-        bool caretAtEnd = caret == value.Length;
-        if (blankTail && caretAtEnd
+        bool tailTypingOk = blankTail
             && unit.Length + trailing.Length <= MaxKeystrokeLength
             && !unit.Contains('\n') && !unit.Contains('\r')
-            && !trailing.Contains('\n') && !trailing.Contains('\r'))
-        {
+            && !trailing.Contains('\n') && !trailing.Contains('\r');
+        if (tailTypingOk && caret == value.Length)
             return new ReplacePlan(ReplaceMode.Keystrokes, unit.Length + trailing.Length,
-                                   converted + trailing, null);
-        }
+                                   converted + trailing, null, KeystrokeFallbackSafe: true);
+        if (caret is null)
+            return new ReplacePlan(ReplaceMode.SetValue, 0, converted, null, CaretToEnd: blankTail,
+                                   KeystrokeFallbackSafe: tailTypingOk);
 
         int? after = caret switch
         {

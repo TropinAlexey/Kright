@@ -164,6 +164,18 @@ public class ReplacePlannerTests
     }
 
     [Fact]
+    public void KeystrokeFallback_IsOnlySafeForTheTailOfTheField()
+    {
+        // Known caret in the middle: if the value write fails, do NOT backspace.
+        Assert.False(ReplacePlanner.Plan("ghbdtn world", "ghbdtn", "привет", 6).KeystrokeFallbackSafe);
+        // Unknown caret but the unit is the tail: fine, same as before.
+        Assert.True(ReplacePlanner.Plan("hello ghbdtn", "ghbdtn", "привет", null).KeystrokeFallbackSafe);
+        // Long units are never retyped.
+        var text = new string('a', 60);
+        Assert.False(ReplacePlanner.Plan(text, text, new string('б', 60), null).KeystrokeFallbackSafe);
+    }
+
+    [Fact]
     public void UnknownCaret_WithTextAfterUnit_IsLeftAlone()
     {
         var p = ReplacePlanner.Plan("ghbdtn world", "ghbdtn", "привет", null);
