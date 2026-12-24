@@ -179,6 +179,12 @@ enum AXInspector {
         let newCaret = caretAfterReplace(caret: caret?.location, found: found,
                                          newLength: (new as NSString).length)
 
+        // Put the user's selection/caret back if we bail out after touching it —
+        // a leftover selection would make a fallback's first Backspace delete the word.
+        let restoreSelection = {
+            _ = setSelectedRange(caret ?? NSRange(location: found.location + found.length, length: 0), on: element)
+        }
+
         // 1) Selection-based replace: select just the old text and type over it.
         var selectable: DarwinBoolean = false
         var textSettable: DarwinBoolean = false
@@ -195,6 +201,7 @@ enum AXInspector {
         }
 
         // 2) Whole-value write, then restore the caret.
+        restoreSelection()
         guard setValue(expected, on: element).ok else { return false }
         setSelectedRange(NSRange(location: newCaret, length: 0), on: element)
         return true

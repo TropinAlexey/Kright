@@ -154,4 +154,20 @@ public class ReplacePlannerTests
         var p = ReplacePlanner.Plan("ghbdtn\r\n", "ghbdtn", "привет", 8);
         Assert.Equal(ReplaceMode.SetValue, p.Mode);
     }
+
+    [Fact]
+    public void UnknownCaret_NeverBackspacesBlind()
+    {
+        var p = ReplacePlanner.Plan("hello ghbdtn", "ghbdtn", "привет", null);
+        Assert.Equal(ReplaceMode.SetValue, p.Mode);
+        Assert.True(p.CaretToEnd);
+    }
+
+    [Fact]
+    public void UnknownCaret_WithTextAfterUnit_IsLeftAlone()
+    {
+        var p = ReplacePlanner.Plan("ghbdtn world", "ghbdtn", "привет", null);
+        Assert.Equal(ReplaceMode.SetValue, p.Mode);
+        Assert.False(p.CaretToEnd);
+    }
 }

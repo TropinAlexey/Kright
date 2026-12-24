@@ -5,7 +5,7 @@ namespace Kright.Services;
 
 public record FocusedField(
     string ControlType, string Name, string HelpText, bool IsPassword, string Value,
-    string AutomationId = "", int? Caret = null)
+    string AutomationId = "", int? Caret = null, int[]? RuntimeId = null)
 {
     /// <summary>Best-effort field-type inference (mirrors the macOS guess).</summary>
     public string Guess
@@ -56,9 +56,30 @@ public static class FocusInspector
                 IsPassword: info.IsPassword,
                 Value: value,
                 AutomationId: info.AutomationId ?? "",
-                Caret: withCaret ? CaretOffset(el) : null);
+                Caret: withCaret ? CaretOffset(el) : null,
+                RuntimeId: TryRuntimeId(el));
         }
         catch { return null; }
+    }
+
+    private static int[]? TryRuntimeId(AutomationElement el)
+    {
+        try { return el.GetRuntimeId(); } catch { return null; }
+    }
+
+    /// <summary>True while the focused element is still the one with
+    /// <paramref name="runtimeId"/> and is not a password field. Used to gate
+    /// keystroke injection, which would otherwise land in whatever got focus.</summary>
+    public static bool StillFocused(int[]? runtimeId)
+    {
+        if (runtimeId is null) return false;
+        try
+        {
+            var el = AutomationElement.FocusedElement;
+            if (el is null || el.Current.IsPassword) return false;
+            return el.GetRuntimeId().AsSpan().SequenceEqual(runtimeId);
+        }
+        catch { return false; }
     }
 
     /// <summary>Caret offset (characters from the start of the text) via UIA

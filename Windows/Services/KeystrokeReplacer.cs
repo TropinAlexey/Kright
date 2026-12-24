@@ -12,21 +12,28 @@ public static class KeystrokeReplacer
     /// <param name="target">The foreground window the text was read from. Keystrokes
     /// go to whatever has focus, so nothing is sent once that window is no longer
     /// in front. Pass the HWND captured BEFORE the field was read.</param>
-    public static void ReplaceLastWord(int originalLength, string replacement, IntPtr target)
+    /// <returns>false if it gave up (focus moved, modifiers stuck) — nothing, or only
+    /// part of the deletion, was sent; the caller should signal that.</returns>
+    /// <param name="sameField">Re-checked before the deletion, during it and right
+    /// before typing: must return true only while the field the text was read from
+    /// is still focused (and isn't a password field).</param>
+    public static bool ReplaceLastWord(int originalLength, string replacement, IntPtr target,
+                                       Func<bool> sameField)
     {
-        if (originalLength <= 0 || target == IntPtr.Zero) return;
-        if (NativeMethods.GetForegroundWindow() != target) return;
+        if (originalLength <= 0 || target == IntPtr.Zero) return false;
+        bool Unchanged() => NativeMethods.GetForegroundWindow() == target && sameField();
+        if (!Unchanged()) return false;
 
         // The hotkey that triggered us may still be held; Ctrl+Alt+Backspace is not
         // "delete one character". Wait for the modifiers to be released, and give up
         // (rather than send chords) if they never are.
-        if (!WaitForModifiersReleased(TimeSpan.FromMilliseconds(1000))) return;
-        if (NativeMethods.GetForegroundWindow() != target) return;
+        if (!WaitForModifiersReleased(TimeSpan.FromMilliseconds(1000))) return false;
+        if (!Unchanged()) return false;
 
         for (int i = 0; i < originalLength; i++)
         {
             // Re-check every few keys: the user may Alt-Tab away mid-replace.
-            if (i % 4 == 0 && NativeMethods.GetForegroundWindow() != target) return;
+            if (i % 4 == 0 && !Unchanged()) return false;
             SendKey(NativeMethods.VK_BACK, '\0', keyUp: false);
             SendKey(NativeMethods.VK_BACK, '\0', keyUp: true);
             Thread.Sleep(6);
@@ -34,7 +41,7 @@ public static class KeystrokeReplacer
         Thread.Sleep(10);
         // The replacement goes out as ONE SendInput call right after the final
         // check, so it can't be split by a focus change half-way through.
-        if (NativeMethods.GetForegroundWindow() != target) return;
+        if (!Unchanged()) return false;
         var inputs = new NativeMethods.INPUT[replacement.Length * 2];
         for (int i = 0; i < replacement.Length; i++)
         {
@@ -44,6 +51,25 @@ public static class KeystrokeReplacer
         if (inputs.Length > 0)
             NativeMethods.SendInput((uint)inputs.Length, inputs,
                 System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.INPUT>());
+        return true;
+    }
+
+    /// <summary>Ctrl+End in <paramref name="target"/> — used after a value write when
+    /// the caret position is unknown, to leave it at the end of the field.</summary>
+    public static bool MoveCaretToEnd(IntPtr target, Func<bool> sameField)
+    {
+        if (target == IntPtr.Zero || !WaitForModifiersReleased(TimeSpan.FromMilliseconds(1000))) return false;
+        if (NativeMethods.GetForegroundWindow() != target || !sameField()) return false;
+        var seq = new[]
+        {
+            MakeInput(NativeMethods.VK_CONTROL, '\0', keyUp: false, unicode: false),
+            MakeInput(NativeMethods.VK_END, '\0', keyUp: false, unicode: false),
+            MakeInput(NativeMethods.VK_END, '\0', keyUp: true, unicode: false),
+            MakeInput(NativeMethods.VK_CONTROL, '\0', keyUp: true, unicode: false),
+        };
+        NativeMethods.SendInput((uint)seq.Length, seq,
+            System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.INPUT>());
+        return true;
     }
 
     /// <returns>true once every modifier is up; false if one is still held at the timeout.</returns>

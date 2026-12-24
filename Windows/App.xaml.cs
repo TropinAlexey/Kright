@@ -204,6 +204,8 @@ public partial class App : Application
         // user keeps typing in the right layout instead of more gibberish.
         if (s.ToHkl != IntPtr.Zero) LanguageManager.Switch(s.ToHkl);
 
+        var runtimeId = field.RuntimeId;
+
         // Swap the text without moving the caret: retype it when the caret is at the
         // end (what the user just typed), otherwise write the value and restore the
         // caret — a plain SetValue sends it to the start of the field.
@@ -212,12 +214,25 @@ public partial class App : Application
             : ReplacePlanner.Plan(field.Value, s.Original, s.Converted, field.Caret);
 
         if (plan.Mode == ReplaceMode.SetValue &&
-            FocusInspector.TrySetFocusedValue(s.FullReplacement, plan.CaretAfter)) return;
+            FocusInspector.TrySetFocusedValue(s.FullReplacement, plan.CaretAfter))
+        {
+            // Caret unknown and nothing could restore it: leave it at the end, where
+            // the user was typing, instead of the start the write reset it to.
+            if (plan.CaretToEnd && plan.CaretAfter is null)
+                System.Threading.Tasks.Task.Run(() => KeystrokeReplacer.MoveCaretToEnd(targetWindow, () => FocusInspector.StillFocused(runtimeId)));
+            return;
+        }
 
         // Keystroke path (also the fallback for read-only fields: consoles, terminals).
         int deleteCount = plan.Mode == ReplaceMode.Keystrokes ? plan.DeleteCount : s.Original.Length;
         string typeText = plan.Mode == ReplaceMode.Keystrokes ? plan.TypeText : s.Converted;
-        System.Threading.Tasks.Task.Run(() => KeystrokeReplacer.ReplaceLastWord(deleteCount, typeText, targetWindow));
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            // The layout was already switched; if we gave up, tell the user.
+            if (!KeystrokeReplacer.ReplaceLastWord(deleteCount, typeText, targetWindow,
+                    () => FocusInspector.StillFocused(runtimeId)))
+                SystemSounds.Beep.Play();
+        });
     }
 
     protected override void OnExit(ExitEventArgs e)
