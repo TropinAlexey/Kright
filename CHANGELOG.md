@@ -6,6 +6,25 @@ All notable changes to **Kright** are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+- **Any fix-layout shortcut** (macOS + Windows): besides combinations you can
+  now pick Caps Lock, an F-key, or a single modifier tap (e.g. Right Ctrl). Bare
+  typing keys are refused, and a combination another app already owns is
+  reported instead of silently failing.
+- **Hide the menu-bar / tray icon** (macOS + Windows). Kright keeps running and
+  the hotkey keeps working; launch Kright again to open Settings.
+
+### Fixed
+- **The corrected word no longer jumps the caret to the start of the field**
+  (macOS + Windows). Only the word is replaced, and the caret stays where you
+  were typing.
+- **macOS auto-fix no longer "corrects" real short words** such as «еще» or
+  «был»: the bigram guess is now vetoed by the system spell checker. A false
+  fix also used to flip the keyboard layout, which made the next words look
+  wrong too (likely why «оно» and «поэтому» seemed to be hit).
+- Windows keystroke replacement refuses to type if focus moved to another
+  window or field, or a password field, in the meantime.
+
 ### Planned
 - Onboarding + trust-focused Key Log on Windows (parity with macOS).
 
