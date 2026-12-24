@@ -121,18 +121,18 @@ public static class FocusInspector
     /// <summary>Try to set the focused element's value via UIA ValuePattern.
     /// Returns false if the field is read-only / unsupported (e.g. console),
     /// in which case the caller should fall back to keystroke simulation.</summary>
-    /// <param name="expectedRuntimeId">The element the text was read from. The write
+    /// <param name="expectedRuntimeId">The element the text was read from (required). The write
     /// is refused unless that same element is still focused and not a password
     /// field — so focus moving between the read and the write can't redirect it.</param>
-    public static bool TrySetFocusedValue(string text, int? caretAfter = null, int[]? expectedRuntimeId = null)
+    public static bool TrySetFocusedValue(string text, int[]? expectedRuntimeId, int? caretAfter = null)
     {
         try
         {
+            // Fail closed: no known source element, or a different/password one → no write.
+            if (expectedRuntimeId is null) return false;
             var el = AutomationElement.FocusedElement;
-            if (el is null) return false;
-            if (expectedRuntimeId is not null &&
-                (el.Current.IsPassword || !el.GetRuntimeId().AsSpan().SequenceEqual(expectedRuntimeId)))
-                return false;
+            if (el is null || el.Current.IsPassword) return false;
+            if (!el.GetRuntimeId().AsSpan().SequenceEqual(expectedRuntimeId)) return false;
             if (!el.TryGetCurrentPattern(ValuePattern.Pattern, out var p)) return false;
             var vp = (ValuePattern)p;
             if (vp.Current.IsReadOnly) return false;
