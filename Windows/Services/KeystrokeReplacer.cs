@@ -54,6 +54,14 @@ public static class KeystrokeReplacer
         return true;
     }
 
+    /// <summary>Press and release one key (tagged as ours, so Kright's own hotkey hook
+    /// ignores it). Used to undo a Caps Lock toggle made while recording a shortcut.</summary>
+    public static void TapKey(ushort vk)
+    {
+        SendKey(vk, '\0', keyUp: false);
+        SendKey(vk, '\0', keyUp: true);
+    }
+
     /// <summary>Ctrl+End in <paramref name="target"/> — used after a value write when
     /// the caret position is unknown, to leave it at the end of the field.</summary>
     public static bool MoveCaretToEnd(IntPtr target, Func<bool> sameField)

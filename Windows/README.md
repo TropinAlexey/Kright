@@ -48,16 +48,20 @@ Catalyst, not WebView2.
 | `UCKeyTranslate` | `ToUnicodeEx` — `Services/KeyboardLayoutMap.cs` |
 | Accessibility (AXUIElement) | UI Automation — `Services/FocusInspector.cs` |
 | TIS input sources | `GetKeyboardLayoutList` — `Services/LanguageManager.cs` |
-| `RegisterEventHotKey` | `RegisterHotKey` — `Services/HotkeyManager.cs` |
+| `RegisterEventHotKey` | `RegisterHotKey` — `Services/HotkeyManager.cs` (a lone key such as Caps Lock, or a lone modifier tap, uses a narrow `WH_KEYBOARD_LL` hook that looks at that one key code only, installed just for those hotkeys) |
 | AX value write | UIA `ValuePattern.SetValue` |
 | Keystroke fallback (Terminal) | `SendInput` + `KEYEVENTF_UNICODE` — `Services/KeystrokeReplacer.cs` |
 | Auto-language enforcer | `Services/FocusLanguageEnforcer.cs` |
 
 ## Replacement strategy (incl. consoles)
 
-1. Try a clean **UIA ValuePattern.SetValue** (preserves cursor).
-2. If the field is read-only — **cmd, PowerShell, Windows Terminal** — fall back
-   to **SendInput**: N backspaces + Unicode typing. Injected events are tagged
+`Services/ReplacePlanner.cs` picks the method so the caret never moves:
+
+1. Caret known to be at the end (what you just typed): **SendInput** — N
+   backspaces + Unicode typing. Caret, undo and scroll stay untouched.
+2. Caret elsewhere / long text: **UIA ValuePattern.SetValue**, then the caret is
+   restored through TextPattern (SetValue alone resets it to the start).
+3. Read-only fields — **cmd, PowerShell, Windows Terminal** — use the SendInput path. Injected events are tagged
    in `dwExtraInfo` (`KRIGHT_MARKER`) so the keyboard hook ignores Kright's own input.
 
 ## Known things to verify / iterate (I couldn't compile this on macOS)

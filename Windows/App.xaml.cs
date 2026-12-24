@@ -214,7 +214,7 @@ public partial class App : Application
             : ReplacePlanner.Plan(field.Value, s.Original, s.Converted, field.Caret);
 
         if (plan.Mode == ReplaceMode.SetValue &&
-            FocusInspector.TrySetFocusedValue(s.FullReplacement, plan.CaretAfter))
+            FocusInspector.TrySetFocusedValue(s.FullReplacement, plan.CaretAfter, runtimeId))
         {
             // Caret unknown and nothing could restore it: leave it at the end, where
             // the user was typing, instead of the start the write reset it to.
