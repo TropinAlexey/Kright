@@ -112,6 +112,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Self.keyboard.onWordCompleted = { word in
             DispatchQueue.main.async { Self.autoFixWord(word) }
         }
+        // Pay the one-time costs now, not on the first word the user fixes: the layout
+        // maps (~0.4 s), the English bigram model (~0.8 s, off-thread) and the spell
+        // checker. Main thread, because the layout/language caches aren't thread-safe.
+        DispatchQueue.main.async {
+            _ = GibberishDetector.shared
+            _ = LayoutConverter.suggest("ghbdtn")
+            _ = WordValidator.isValid("hello", lang: "en")
+            _ = WordValidator.isValid("привет", lang: "ru")
+        }
         setupStatusItem()
         // Apply the "Show icon in menu bar" setting live, whichever view flipped it.
         NotificationCenter.default.addObserver(
