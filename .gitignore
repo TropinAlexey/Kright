@@ -32,5 +32,9 @@ secrets/
 # Local-only internal docs (kept on disk, never pushed)
 PRD.md
 
+# Build artifacts (accidentally committed in c0a6ac8)
+.build/
+commit_msg.txt
+
 # Windows Explorer thumbnail cache
 Thumbs.db
