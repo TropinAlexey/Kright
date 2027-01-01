@@ -167,6 +167,70 @@ enum AXInspector {
     /// (some Chromium editors) — they go straight to the whole-value write.
     private static var selectedTextIgnored = Set<pid_t>()
 
+    /// The user's current non-empty selection inside `value`: its text and its
+    /// UTF-16 range. Uses the selected range when the app exposes it; falls back to
+    /// the AXSelectedText attribute (locating it in the value). nil when nothing
+    /// is selected (caret only) or the selection isn't in `value`.
+    static func selection(in value: String, on element: AXUIElement) -> (text: String, range: NSRange)? {
+        let ns = value as NSString
+        if let range = selectedRange(of: element), range.length > 0,
+           range.location + range.length <= ns.length {
+            let text = ns.substring(with: range)
+            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return (text, range)
+            }
+        }
+        var v: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute as CFString, &v) == .success,
+              let text = v as? String, !text.isEmpty,
+              let r = value.range(of: text) else { return nil }
+        return (text, NSRange(r, in: value))
+    }
+
+    /// Replaces the `selection` range inside `value` with `new`, leaving the caret
+    /// right after the new text. Same two-step strategy as `replace`: AXSelectedText
+    /// first (keeps rich-text state and is instant in AppKit apps), whole-value write
+    /// with caret restore for editors that ignore it (Chromium/Electron).
+    static func replaceSelection(_ selection: NSRange, with new: String, in value: String,
+                                 on element: AXUIElement) -> Bool {
+        let ns = value as NSString
+        guard selection.location != NSNotFound,
+              selection.location + selection.length <= ns.length else { return false }
+        let expected = ns.replacingCharacters(in: selection, with: new)
+        let newCaret = selection.location + (new as NSString).length
+
+        var selectable: DarwinBoolean = false
+        var textSettable: DarwinBoolean = false
+        AXUIElementIsAttributeSettable(element, kAXSelectedTextRangeAttribute as CFString, &selectable)
+        AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &textSettable)
+        var pid: pid_t = 0
+        AXUIElementGetPid(element, &pid)
+        if !selectedTextIgnored.contains(pid),
+           selectable.boolValue, textSettable.boolValue, setSelectedRange(selection, on: element),
+           AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, new as CFTypeRef) == .success {
+            if waitForValue(expected, on: element, timeoutMs: 80) {
+                placeCaret(newCaret, on: element)
+                return true
+            }
+            var now: CFTypeRef?
+            if AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &now) == .success,
+               (now as? String) == value { selectedTextIgnored.insert(pid) }
+        }
+
+        // Whole-value write, then restore the caret after the new text.
+        _ = setSelectedRange(selection, on: element)
+        guard setValue(expected, on: element).ok else { return false }
+        if !waitForValue(expected, on: element) {
+            let trimmed = String(expected.reversed().drop(while: { $0 == " " }).reversed())
+            if trimmed != expected, currentValue(of: element) == trimmed {
+                let kept = trimmed + String(repeating: "\u{00A0}", count: expected.count - trimmed.count)
+                if setValue(kept, on: element).ok { _ = waitForValue(kept, on: element) }
+            }
+        }
+        placeCaret(newCaret, on: element)
+        return true
+    }
+
     /// Replaces the last occurrence of `old` (preferring one that ends at/before the
     /// caret) with `new` inside `element`, keeping the caret where the user left it.
     ///

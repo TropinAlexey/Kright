@@ -1,4 +1,16 @@
 import XCTest
+
+    // MARK: - Selection conversion tests
+    func testSelectionConversion() throws {
+        let en = "com.apple.keylayout.ABC", ru = "com.apple.keylayout.RussianWin"
+        let have = Set(KeyboardLanguage.enabledSources().map { $0.id })
+        try XCTSkipUnless(have.contains(en) && have.contains(ru), "needs ABC + RussianWin layouts")
+        let value = "Rfrbtv"
+        let suggestion = try XCTUnwrap(LayoutConverter.convertSelection(value))
+        XCTAssertEqual(suggestion.converted, "Какием")
+        XCTAssertEqual(suggestion.fromLayout, "English")
+        XCTAssertEqual(suggestion.toLayout, "Russian")
+    }
 import Carbon
 @testable import Kright
 
@@ -328,6 +340,17 @@ final class DotIsLetterTests: XCTestCase {
 
 
 final class RunConversionTests: XCTestCase {
+    func testSelectionConversion() throws {
+        let en = "com.apple.keylayout.ABC", ru = "com.apple.keylayout.RussianWin"
+        let have = Set(KeyboardLanguage.enabledSources().map { $0.id })
+        try XCTSkipUnless(have.contains(en) && have.contains(ru), "needs ABC + RussianWin layouts")
+        let value = "Rfrbtv"
+        let suggestion = try XCTUnwrap(LayoutConverter.convertSelection(value))
+        XCTAssertEqual(suggestion.converted, "Какием")
+        XCTAssertEqual(suggestion.fromLayout, "English")
+        XCTAssertEqual(suggestion.toLayout, "Russian")
+    }
+
     func testSuggestRunSkipsFixedWordsAndConvertsShortOnes() throws {
         let en = "com.apple.keylayout.ABC", ru = "com.apple.keylayout.RussianWin"
         let have = Set(KeyboardLanguage.enabledSources().map { $0.id })

@@ -187,6 +187,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Blind mode: never read or touch a password field.
         if privacy.sensitive { NSSound.beep(); return }
 
+        // A text selection → convert just that selection (the user may have selected a
+        // single word typed in the wrong layout, possibly mid-phrase).
+        if let (element, value) = AXInspector.focusedValue(),
+           let sel = AXInspector.selection(in: value, on: element),
+           let s = LayoutConverter.convertSelection(sel.text),
+           AXInspector.replaceSelection(sel.range, with: s.converted, in: value, on: element) {
+            switchKeyboard(to: s)
+            return
+        }
+
         // Single-token fields (email / URL / username): the keystroke buffer
         // breaks on '@' and '.', so it can't represent the whole value — that's
         // why an email only converted the part after '@'. Convert the field's

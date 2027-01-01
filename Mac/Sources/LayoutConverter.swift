@@ -96,6 +96,39 @@ enum LayoutConverter {
         build(unit: token, within: token, minLetters: 1)
     }
 
+    /// Converts a user-selected piece of text: each whitespace-separated token is
+    /// converted on its own (so a selection with a right-layout word still works),
+    /// with all whitespace kept. No dictionary veto — the user chose this text.
+    static func convertSelection(_ text: String) -> LayoutSuggestion? {
+        var out = ""
+        var first: LayoutSuggestion?
+        var changed = false
+        var i = text.startIndex
+        while i < text.endIndex {
+            let ch = text[i]
+            if ch.isWhitespace {
+                out.append(ch)
+                i = text.index(after: i)
+                continue
+            }
+            var j = i
+            while j < text.endIndex, !text[j].isWhitespace { j = text.index(after: j) }
+            let token = String(text[i..<j])
+            if let s = suggestToken(token), s.isMeaningful {
+                out += s.converted
+                if first == nil { first = s }
+                changed = true
+            } else {
+                out += token
+            }
+            i = j
+        }
+        guard changed, let f = first else { return nil }
+        return LayoutSuggestion(original: text, converted: out, fullReplacement: out,
+                                fromLayout: f.fromLayout, toLayout: f.toLayout, toLayoutID: f.toLayoutID,
+                                fromLang: f.fromLang, toLang: f.toLang)
+    }
+
     /// Like `suggestPhrase`, but leaves the words auto-fix already converted (by token
     /// index, tokens split on single spaces) alone and converts every other word on its
     /// own, so a run like "d обоих режимах" or "d j,jb[ режимах" can be finished with
